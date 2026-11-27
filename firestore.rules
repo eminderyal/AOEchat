@@ -1,0 +1,266 @@
+rules_version = '2';
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global default-deny safety net
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    function isValidId(id) {
+      return id is string
+        && id.size() >= 1
+        && id.size() <= 128
+        && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerified() {
+      return request.auth.token.email_verified == true;
+    }
+
+    function isOwner(userId) {
+      return isSignedIn() && isVerified() && request.auth.uid == userId;
+    }
+
+    function isValidUserProfile(data) {
+      return data.keys().hasAll([
+          'uid',
+          'displayName',
+          'preferredVoice',
+          'speakTextReplies',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'displayName',
+          'preferredVoice',
+          'speakTextReplies',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.uid is string
+        && data.uid.size() >= 1
+        && data.uid.size() <= 128
+        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.uid == request.auth.uid
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.preferredVoice in ['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']
+        && data.speakTextReplies is bool
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidVoiceSession(data) {
+      return data.keys().hasAll([
+          'userId',
+          'title',
+          'personaId',
+          'personaName',
+          'voiceName',
+          'mode',
+          'targetLanguageCode',
+          'thinkingDepth',
+          'systemInstruction',
+          'durationSeconds',
+          'turnCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'title',
+          'personaId',
+          'personaName',
+          'voiceName',
+          'mode',
+          'targetLanguageCode',
+          'thinkingDepth',
+          'systemInstruction',
+          'durationSeconds',
+          'turnCount',
+          'createdAt',
+          'updatedAt'
+        ])
+        && data.userId is string
+        && data.userId.size() >= 1
+        && data.userId.size() <= 128
+        && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userId == request.auth.uid
+        && data.title is string
+        && data.title.size() >= 1
+        && data.title.size() <= 120
+        && data.personaId is string
+        && data.personaId.size() >= 1
+        && data.personaId.size() <= 64
+        && data.personaId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.personaName is string
+        && data.personaName.size() >= 1
+        && data.personaName.size() <= 80
+        && data.voiceName in ['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']
+        && data.mode in ['standard', 'thinking', 'translate']
+        && data.targetLanguageCode is string
+        && data.targetLanguageCode.size() >= 2
+        && data.targetLanguageCode.size() <= 16
+        && data.targetLanguageCode.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.thinkingDepth in ['LOW', 'MEDIUM', 'HIGH']
+        && data.systemInstruction is string
+        && data.systemInstruction.size() <= 4000
+        && data.durationSeconds is int
+        && data.durationSeconds >= 0
+        && data.durationSeconds <= 864000
+        && data.turnCount is int
+        && data.turnCount >= 0
+        && data.turnCount <= 10000
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTranscriptTurn(data, sessionId) {
+      return data.keys().hasAll([
+          'userId',
+          'sessionId',
+          'role',
+          'text',
+          'modeUsed',
+          'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'userId',
+          'sessionId',
+          'role',
+          'text',
+          'modeUsed',
+          'createdAt'
+        ])
+        && data.userId is string
+        && data.userId.size() >= 1
+        && data.userId.size() <= 128
+        && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.userId == request.auth.uid
+        && data.sessionId is string
+        && data.sessionId.size() >= 1
+        && data.sessionId.size() <= 128
+        && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
+        && data.sessionId == sessionId
+        && data.role in ['user', 'assistant']
+        && data.text is string
+        && data.text.size() >= 1
+        && data.text.size() <= 16000
+        && data.modeUsed in ['standard', 'thinking', 'translate']
+        && data.createdAt is timestamp;
+    }
+
+    function sessionBelongsToUser(userId, sessionId) {
+      return exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
+        && get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.userId == request.auth.uid;
+    }
+
+    match /users/{userId} {
+      allow get: if isOwner(userId) && isValidId(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isOwner(userId)
+        && isValidId(userId)
+        && isValidUserProfile(incoming())
+        && incoming().uid == existing().uid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly([
+          'displayName',
+          'preferredVoice',
+          'speakTextReplies',
+          'updatedAt'
+        ]);
+      allow delete: if false;
+
+      match /sessions/{sessionId} {
+        allow get: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && existing().userId == request.auth.uid;
+        allow list: if isOwner(userId)
+          && existing().userId == request.auth.uid;
+        allow create: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isValidVoiceSession(incoming())
+          && incoming().createdAt == request.time
+          && incoming().updatedAt == request.time;
+        allow update: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && isValidVoiceSession(incoming())
+          && incoming().userId == existing().userId
+          && incoming().createdAt == existing().createdAt
+          && incoming().updatedAt == request.time
+          && (
+            incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'personaId',
+              'personaName',
+              'voiceName',
+              'mode',
+              'targetLanguageCode',
+              'thinkingDepth',
+              'systemInstruction',
+              'updatedAt'
+            ])
+            || incoming().diff(existing()).affectedKeys().hasOnly([
+              'title',
+              'durationSeconds',
+              'turnCount',
+              'updatedAt'
+            ])
+          );
+        allow delete: if isOwner(userId)
+          && isValidId(userId)
+          && isValidId(sessionId)
+          && existing().userId == request.auth.uid;
+
+        match /turns/{turnId} {
+          allow get: if isOwner(userId)
+            && isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(turnId)
+            && existing().userId == request.auth.uid
+            && sessionBelongsToUser(userId, sessionId);
+          allow list: if isOwner(userId)
+            && existing().userId == request.auth.uid;
+          allow create: if isOwner(userId)
+            && isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(turnId)
+            && isValidTranscriptTurn(incoming(), sessionId)
+            && incoming().createdAt == request.time
+            && sessionBelongsToUser(userId, sessionId);
+          allow update: if false;
+          allow delete: if isOwner(userId)
+            && isValidId(userId)
+            && isValidId(sessionId)
+            && isValidId(turnId)
+            && existing().userId == request.auth.uid
+            && sessionBelongsToUser(userId, sessionId);
+        }
+      }
+    }
+  }
+}

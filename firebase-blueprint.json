@@ -1,0 +1,206 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "UserProfile",
+      "description": "Authenticated user preferences for Cadence Voice Studio.",
+      "type": "object",
+      "properties": {
+        "uid": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the user."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name shown in the workspace."
+        },
+        "preferredVoice": {
+          "type": "string",
+          "enum": ["Zephyr", "Kore", "Puck", "Charon", "Fenrir"],
+          "maxLength": 20,
+          "description": "Default studio voice selected by the user."
+        },
+        "speakTextReplies": {
+          "type": "boolean",
+          "description": "Whether offline text chat replies automatically synthesize spoken audio."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when profile was last updated."
+        }
+      },
+      "required": ["uid", "displayName", "preferredVoice", "speakTextReplies", "createdAt", "updatedAt"]
+    },
+    "VoiceSession": {
+      "title": "VoiceSession",
+      "description": "A saved voice conversation session configuration and summary.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "title": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 120,
+          "description": "Human-readable title for the voice session."
+        },
+        "personaId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 64,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Selected persona preset identifier or custom."
+        },
+        "personaName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display name of the persona."
+        },
+        "voiceName": {
+          "type": "string",
+          "enum": ["Zephyr", "Kore", "Puck", "Charon", "Fenrir"],
+          "maxLength": 20,
+          "description": "Prebuilt studio voice name."
+        },
+        "mode": {
+          "type": "string",
+          "enum": ["standard", "thinking", "translate"],
+          "maxLength": 20,
+          "description": "Gemini Live API conversation mode."
+        },
+        "targetLanguageCode": {
+          "type": "string",
+          "minLength": 2,
+          "maxLength": 16,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "ISO language code for Live Interpreter mode."
+        },
+        "thinkingDepth": {
+          "type": "string",
+          "enum": ["LOW", "MEDIUM", "HIGH"],
+          "maxLength": 10,
+          "description": "Extended Thinking depth setting."
+        },
+        "systemInstruction": {
+          "type": "string",
+          "maxLength": 4000,
+          "description": "System instruction prompt guiding the voice assistant."
+        },
+        "durationSeconds": {
+          "type": "integer",
+          "description": "Cumulative live voice duration in seconds."
+        },
+        "turnCount": {
+          "type": "integer",
+          "description": "Count of finalized turns in the session."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when session was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when session was last updated."
+        }
+      },
+      "required": [
+        "userId",
+        "title",
+        "personaId",
+        "personaName",
+        "voiceName",
+        "mode",
+        "targetLanguageCode",
+        "thinkingDepth",
+        "systemInstruction",
+        "durationSeconds",
+        "turnCount",
+        "createdAt",
+        "updatedAt"
+      ]
+    },
+    "TranscriptTurn": {
+      "title": "TranscriptTurn",
+      "description": "A single spoken or typed turn in a voice conversation session.",
+      "type": "object",
+      "properties": {
+        "userId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Owner Firebase Auth UID."
+        },
+        "sessionId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent voice session document ID."
+        },
+        "role": {
+          "type": "string",
+          "enum": ["user", "assistant"],
+          "maxLength": 16,
+          "description": "Speaker role for the turn."
+        },
+        "text": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 16000,
+          "description": "Transcribed or typed message content."
+        },
+        "modeUsed": {
+          "type": "string",
+          "enum": ["standard", "thinking", "translate"],
+          "maxLength": 20,
+          "description": "Live conversation mode active during this turn."
+        },
+        "createdAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when turn was recorded."
+        }
+      },
+      "required": ["userId", "sessionId", "role", "text", "modeUsed", "createdAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": {
+        "$ref": "#/entities/UserProfile"
+      },
+      "description": "Private user studio preferences keyed by Firebase Auth UID."
+    },
+    "/users/{userId}/sessions/{sessionId}": {
+      "schema": {
+        "$ref": "#/entities/VoiceSession"
+      },
+      "description": "Voice conversation sessions owned by a user."
+    },
+    "/users/{userId}/sessions/{sessionId}/turns/{turnId}": {
+      "schema": {
+        "$ref": "#/entities/TranscriptTurn"
+      },
+      "description": "Individual transcript turns belonging to a parent voice session."
+    }
+  }
+}

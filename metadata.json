@@ -1,0 +1,6 @@
+{
+  "name": "Cadence Voice Studio",
+  "description": "Real-time AI voice conversation studio with duplex audio streaming, live transcription, custom voice personas, and speech translation.",
+  "requestFramePermissions": ["microphone"],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
