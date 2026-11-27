@@ -4,240 +4,26 @@ import { createServer } from "http";
 import path from "path";
 import { fileURLToPath } from "url";
 import { WebSocket, WebSocketServer } from "ws";
-import {
-  GoogleGenAI,
-  InteractionStatus,
-  Modality,
-  ThinkingLevel,
-} from "@google/genai";
-import type { LiveServerMessage } from "@google/genai";
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const PORT = Number(process.env.PORT || 3000);
 const isProduction = process.env.NODE_ENV === "production";
 
-function createGeminiClient(): GoogleGenAI {
-  const apiKey = process.env.GEMINI_API_KEY;
-  if (!apiKey) {
-    throw new Error(
-      "GEMINI_API_KEY is not configured. Check your Settings > Secrets panel."
-    );
-  }
-  return new GoogleGenAI({
-    apiKey,
-    apiVersion: "v1beta",
-    httpOptions: {
-      headers: {
-        "User-Agent": "aistudio-build",
-      },
-    },
-  });
-}
-
-function parseErrorMessage(error: unknown): string {
-  if (error instanceof Error) {
-    return error.message;
-  }
-  if (typeof error === "string") {
-    return error;
-  }
-  if (error && typeof error === "object") {
-    const obj = error as Record<string, unknown>;
-    if (typeof obj.message === "string" && obj.message.trim()) {
-      return obj.message;
-    }
-    if (obj.error) {
-      return parseErrorMessage(obj.error);
-    }
-    try {
-      const serialized = JSON.stringify(error);
-      if (serialized && serialized !== "{}") {
-        return serialized;
-      }
-    } catch {
-      // ignore circular JSON
-    }
-  }
-  return "An unexpected server error occurred.";
-}
-
-const VALID_VOICES = new Set(["Zephyr", "Kore", "Puck", "Charon", "Fenrir"]);
-
-function sanitizeVoice(voiceName: unknown): string {
-  if (typeof voiceName === "string" && VALID_VOICES.has(voiceName)) {
-    return voiceName;
-  }
-  return "Zephyr";
-}
-
-function mapThinkingLevel(level: unknown): ThinkingLevel {
-  if (level === "LOW") return ThinkingLevel.LOW;
-  if (level === "HIGH") return ThinkingLevel.HIGH;
-  return ThinkingLevel.MEDIUM;
+interface RoomPeer {
+  ws: WebSocket;
+  uid: string;
+  displayName: string;
+  role: "host" | "guest";
+  isMuted: boolean;
 }
 
 async function startServer() {
   const app = express();
-  app.use(express.json({ limit: "4mb" }));
+  app.use(express.json({ limit: "1mb" }));
 
   app.get("/api/health", (_req, res) => {
-    res.json({ ok: true, hasKey: Boolean(process.env.GEMINI_API_KEY) });
-  });
-
-  app.post("/api/tts/preview", async (req, res) => {
-    try {
-      const voiceName = sanitizeVoice(req.body?.voiceName);
-      const sampleText =
-        typeof req.body?.sampleText === "string" && req.body.sampleText.trim()
-          ? req.body.sampleText.trim().slice(0, 600)
-          : "Hello, this is a live voice preview from Cadence Voice Studio.";
-      const style =
-        typeof req.body?.style === "string" && req.body.style.trim()
-          ? req.body.style.trim().slice(0, 120)
-          : "Warm, natural studio voice";
-
-      const ai = createGeminiClient();
-      const response = await ai.models.generateContent({
-        model: "gemini-3.8-flash-lite-tts",
-        contents: [
-          {
-            role: "user",
-            parts: [
-              {
-                text: sampleText,
-                speechMetadata: {
-                  style,
-                },
-              },
-            ],
-          },
-        ],
-        config: {
-          responseModalities: ["AUDIO"],
-          speechConfig: {
-            voiceConfig: {
-              prebuiltVoiceConfig: { voiceName },
-            },
-          },
-        },
-      });
-
-      const base64Audio =
-        response.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-
-      if (!base64Audio) {
-        res.status(502).json({ error: "No audio returned from TTS model." });
-        return;
-      }
-
-      res.json({
-        audioBase64: base64Audio,
-        mimeType: "audio/wav",
-        voiceName,
-      });
-    } catch (error) {
-      const message = parseErrorMessage(error);
-      res.status(500).json({ error: message });
-    }
-  });
-
-  app.post("/api/chat", async (req, res) => {
-    try {
-      const prompt =
-        typeof req.body?.prompt === "string" ? req.body.prompt.trim() : "";
-      const history = Array.isArray(req.body?.history) ? req.body.history : [];
-      const systemInstruction =
-        typeof req.body?.systemInstruction === "string" &&
-        req.body.systemInstruction.trim()
-          ? req.body.systemInstruction.trim()
-          : "You are Cadence, a warm and concise voice assistant. Respond naturally in plain spoken prose without markdown bullets.";
-      const voiceName = sanitizeVoice(req.body?.voiceName);
-      const includeAudio = Boolean(req.body?.includeAudio);
-
-      if (!prompt) {
-        res.status(400).json({ error: "Message text is required." });
-        return;
-      }
-
-      const ai = createGeminiClient();
-      const contents = [
-        ...history
-          .filter(
-            (item: unknown): item is { role: string; text: string } =>
-              Boolean(
-                item &&
-                  typeof item === "object" &&
-                  "role" in item &&
-                  "text" in item &&
-                  typeof (item as { text: unknown }).text === "string"
-              )
-          )
-          .slice(-12)
-          .map((item: { role: string; text: string }) => ({
-            role: item.role === "assistant" ? "model" : "user",
-            parts: [{ text: item.text }],
-          })),
-        { role: "user", parts: [{ text: prompt }] },
-      ];
-
-      const textResponse = await ai.models.generateContent({
-        model: "gemini-4-hydrogen",
-        contents,
-        config: {
-          systemInstruction,
-        },
-      });
-
-      const replyText = (textResponse.text ?? "").trim();
-      if (!replyText) {
-        res.status(502).json({ error: "Model returned an empty response." });
-        return;
-      }
-
-      let audioBase64: string | undefined;
-      if (includeAudio) {
-        try {
-          const ttsResponse = await ai.models.generateContent({
-            model: "gemini-3.8-flash-lite-tts",
-            contents: [
-              {
-                role: "user",
-                parts: [
-                  {
-                    text: replyText.slice(0, 1200),
-                    speechMetadata: {
-                      style: "Natural, conversational spoken response",
-                    },
-                  },
-                ],
-              },
-            ],
-            config: {
-              responseModalities: ["AUDIO"],
-              speechConfig: {
-                voiceConfig: {
-                  prebuiltVoiceConfig: { voiceName },
-                },
-              },
-            },
-          });
-          audioBase64 =
-            ttsResponse.candidates?.[0]?.content?.parts?.[0]?.inlineData?.data;
-        } catch {
-          // Return text even if TTS synthesis fails
-        }
-      }
-
-      res.json({
-        text: replyText,
-        audioBase64,
-        mimeType: audioBase64 ? "audio/wav" : undefined,
-      });
-    } catch (error) {
-      const message = parseErrorMessage(error);
-      res.status(500).json({ error: message });
-    }
+    res.json({ ok: true });
   });
 
   if (!isProduction) {
@@ -256,253 +42,205 @@ async function startServer() {
   }
 
   const httpServer = createServer(app);
-  const wss = new WebSocketServer({ noServer: true });
+  const roomWss = new WebSocketServer({ noServer: true });
+  const activeRooms = new Map<string, Map<string, RoomPeer>>();
+
+  const broadcastRoomPresence = (roomId: string) => {
+    const roomMap = activeRooms.get(roomId);
+    if (!roomMap) return;
+    const peers = Array.from(roomMap.values()).map((p) => ({
+      uid: p.uid,
+      displayName: p.displayName,
+      role: p.role,
+      isMuted: p.isMuted,
+    }));
+    const payload = JSON.stringify({
+      type: "room:presence",
+      roomId,
+      peers,
+    });
+    for (const peer of roomMap.values()) {
+      if (peer.ws.readyState === WebSocket.OPEN) {
+        peer.ws.send(payload);
+      }
+    }
+  };
 
   httpServer.on("upgrade", (request, socket, head) => {
     const reqUrl = new URL(request.url || "/", `http://${request.headers.host}`);
-    if (reqUrl.pathname === "/live") {
-      wss.handleUpgrade(request, socket, head, (ws) => {
-        wss.emit("connection", ws, request);
+    if (reqUrl.pathname === "/room-ws") {
+      roomWss.handleUpgrade(request, socket, head, (ws) => {
+        roomWss.emit("connection", ws, request);
       });
     } else {
       socket.destroy();
     }
   });
 
-  wss.on("connection", (clientWs) => {
-    let liveSession: Awaited<ReturnType<GoogleGenAI["live"]["connect"]>> | null =
-      null;
-    let isClosing = false;
-    let activeMode = "standard";
+  roomWss.on("connection", (clientWs) => {
+    let joinedRoomId: string | null = null;
+    let joinedUid: string | null = null;
 
-    const safeSend = (payload: Record<string, unknown>) => {
-      if (clientWs.readyState === WebSocket.OPEN) {
-        clientWs.send(JSON.stringify(payload));
-      }
-    };
-
-    const cleanupSession = () => {
-      if (isClosing) return;
-      isClosing = true;
-      if (liveSession) {
-        try {
-          liveSession.close();
-        } catch {
-          // ignore close errors
+    const leaveCurrentRoom = () => {
+      if (!joinedRoomId || !joinedUid) return;
+      const roomMap = activeRooms.get(joinedRoomId);
+      if (roomMap) {
+        const current = roomMap.get(joinedUid);
+        if (current && current.ws === clientWs) {
+          roomMap.delete(joinedUid);
+          if (roomMap.size === 0) {
+            activeRooms.delete(joinedRoomId);
+          } else {
+            broadcastRoomPresence(joinedRoomId);
+          }
         }
-        liveSession = null;
       }
+      joinedRoomId = null;
+      joinedUid = null;
     };
 
-    clientWs.on("message", async (rawData) => {
+    clientWs.on("message", (rawData) => {
       try {
         const msg = JSON.parse(rawData.toString()) as {
           type?: string;
+          roomId?: string;
+          uid?: string;
+          displayName?: string;
+          role?: string;
+          isMuted?: boolean;
+          isSpeaking?: boolean;
           data?: string;
-          text?: string;
-          config?: {
-            mode?: string;
-            voiceName?: string;
-            systemInstruction?: string;
-            thinkingDepth?: string;
-            targetLanguageCode?: string;
-          };
         };
 
-        if (msg.type === "start") {
-          if (liveSession) {
+        if (msg.type === "room:join") {
+          const roomId = typeof msg.roomId === "string" ? msg.roomId.trim() : "";
+          const uid = typeof msg.uid === "string" ? msg.uid.trim() : "";
+          const displayName =
+            typeof msg.displayName === "string" && msg.displayName.trim()
+              ? msg.displayName.trim().slice(0, 100)
+              : "Participant";
+          const role = msg.role === "host" ? "host" : "guest";
+          const isMuted = Boolean(msg.isMuted);
+
+          if (!roomId || !uid) {
+            clientWs.send(
+              JSON.stringify({
+                type: "room:error",
+                message: "Room ID and user ID are required.",
+              })
+            );
             return;
           }
 
-          const cfg = msg.config || {};
-          activeMode =
-            cfg.mode === "thinking" || cfg.mode === "translate"
-              ? cfg.mode
-              : "standard";
-          const voiceName = sanitizeVoice(cfg.voiceName);
-          const systemInstruction =
-            typeof cfg.systemInstruction === "string" &&
-            cfg.systemInstruction.trim()
-              ? cfg.systemInstruction.trim()
-              : "You are Cadence, a clear, natural voice conversation partner.";
+          leaveCurrentRoom();
 
-          const ai = createGeminiClient();
-
-          const onLiveMessage = (message: LiveServerMessage) => {
-            const content = message.serverContent;
-
-            if (content?.inputTranscription?.text) {
-              safeSend({
-                type: "inputTranscript",
-                text: content.inputTranscription.text,
-              });
-            }
-
-            if (content?.outputTranscription?.text) {
-              safeSend({
-                type: "outputTranscript",
-                text: content.outputTranscription.text,
-              });
-            }
-
-            for (const part of content?.modelTurn?.parts ?? []) {
-              if (part.inlineData?.data) {
-                safeSend({
-                  type: "audio",
-                  data: part.inlineData.data,
-                });
-              }
-            }
-
-            if (content?.interrupted) {
-              safeSend({ type: "interrupted" });
-            }
-
-            if (content?.turnComplete) {
-              safeSend({ type: "turnComplete" });
-            }
-
-            if (content?.interactionStatus) {
-              safeSend({
-                type: "interactionStatus",
-                status:
-                  content.interactionStatus === InteractionStatus.IN_PROGRESS
-                    ? "IN_PROGRESS"
-                    : "IDLE",
-              });
-            }
-          };
-
-          const callbacks = {
-            onmessage: onLiveMessage,
-            onerror: (err: unknown) => {
-              safeSend({
-                type: "error",
-                message: parseErrorMessage(err),
-              });
-            },
-            onclose: (event?: { reason?: string }) => {
-              if (!isClosing) {
-                safeSend({
-                  type: "closed",
-                  reason: event?.reason || "Live session ended.",
-                });
-              }
-            },
-          };
-
-          if (activeMode === "translate") {
-            const targetLanguageCode =
-              typeof cfg.targetLanguageCode === "string" &&
-              cfg.targetLanguageCode.trim()
-                ? cfg.targetLanguageCode.trim()
-                : "es";
-
-            liveSession = await ai.live.connect({
-              model: "gemini-3.5-live-translate-preview",
-              config: {
-                responseModalities: [Modality.AUDIO],
-                inputAudioTranscription: {},
-                outputAudioTranscription: {},
-                translationConfig: {
-                  targetLanguageCode,
-                  echoTargetLanguage: false,
-                },
-              },
-              callbacks,
-            });
-          } else if (activeMode === "thinking") {
-            liveSession = await ai.live.connect({
-              model: "gemini-3.8-live-extended-thinking",
-              config: {
-                responseModalities: [Modality.AUDIO],
-                thinkingConfig: {
-                  thinkingLevel: mapThinkingLevel(cfg.thinkingDepth),
-                },
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName },
-                  },
-                },
-                inputAudioTranscription: {},
-                outputAudioTranscription: {},
-                systemInstruction,
-              },
-              callbacks,
-            });
-          } else {
-            liveSession = await ai.live.connect({
-              model: "gemini-3.8-live",
-              config: {
-                responseModalities: [Modality.AUDIO],
-                speechConfig: {
-                  voiceConfig: {
-                    prebuiltVoiceConfig: { voiceName },
-                  },
-                },
-                inputAudioTranscription: {},
-                outputAudioTranscription: {},
-                systemInstruction,
-              },
-              callbacks,
-            });
+          let roomMap = activeRooms.get(roomId);
+          if (!roomMap) {
+            roomMap = new Map<string, RoomPeer>();
+            activeRooms.set(roomId, roomMap);
           }
 
-          if (isClosing) {
-            cleanupSession();
-            return;
+          if (role === "guest" && !roomMap.has(uid)) {
+            const liveGuestCount = Array.from(roomMap.values()).filter(
+              (p) => p.role === "guest"
+            ).length;
+            if (liveGuestCount >= 10) {
+              clientWs.send(
+                JSON.stringify({
+                  type: "room:error",
+                  message: "Room voice channel is full (10 / 10 guests).",
+                })
+              );
+              return;
+            }
           }
 
-          safeSend({ type: "ready", mode: activeMode });
-          return;
-        }
+          const existingPeer = roomMap.get(uid);
+          if (existingPeer && existingPeer.ws !== clientWs) {
+            try {
+              existingPeer.ws.close();
+            } catch {
+              // ignore
+            }
+          }
 
-        if (msg.type === "audio" && typeof msg.data === "string" && liveSession) {
-          liveSession.sendRealtimeInput({
-            audio: {
-              data: msg.data,
-              mimeType: "audio/pcm;rate=16000",
-            },
+          joinedRoomId = roomId;
+          joinedUid = uid;
+          roomMap.set(uid, {
+            ws: clientWs,
+            uid,
+            displayName,
+            role,
+            isMuted,
           });
+
+          broadcastRoomPresence(roomId);
           return;
         }
 
-        if (
-          msg.type === "text" &&
-          typeof msg.text === "string" &&
-          msg.text.trim() &&
-          liveSession &&
-          activeMode !== "translate"
-        ) {
-          liveSession.sendRealtimeInput({
-            text: msg.text.trim(),
+        if (!joinedRoomId || !joinedUid) return;
+        const roomMap = activeRooms.get(joinedRoomId);
+        if (!roomMap) return;
+
+        if (msg.type === "room:mute") {
+          const peer = roomMap.get(joinedUid);
+          if (peer) {
+            peer.isMuted = Boolean(msg.isMuted);
+            broadcastRoomPresence(joinedRoomId);
+          }
+          return;
+        }
+
+        if (msg.type === "room:speaking") {
+          const payload = JSON.stringify({
+            type: "room:speaking",
+            uid: joinedUid,
+            isSpeaking: Boolean(msg.isSpeaking),
           });
+          for (const peer of roomMap.values()) {
+            if (peer.uid !== joinedUid && peer.ws.readyState === WebSocket.OPEN) {
+              peer.ws.send(payload);
+            }
+          }
           return;
         }
 
-        if (msg.type === "stop") {
-          cleanupSession();
-          safeSend({ type: "closed", reason: "Session stopped by user." });
+        if (msg.type === "room:audio" && typeof msg.data === "string") {
+          const sender = roomMap.get(joinedUid);
+          if (!sender || sender.isMuted) return;
+          const payload = JSON.stringify({
+            type: "room:audio",
+            fromUid: joinedUid,
+            fromName: sender.displayName,
+            data: msg.data,
+          });
+          for (const peer of roomMap.values()) {
+            if (peer.uid !== joinedUid && peer.ws.readyState === WebSocket.OPEN) {
+              peer.ws.send(payload);
+            }
+          }
+          return;
         }
-      } catch (error) {
-        safeSend({
-          type: "error",
-          message: parseErrorMessage(error),
-        });
+
+        if (msg.type === "room:leave") {
+          leaveCurrentRoom();
+        }
+      } catch {
+        // ignore malformed frames
       }
     });
 
     clientWs.on("close", () => {
-      cleanupSession();
+      leaveCurrentRoom();
     });
 
     clientWs.on("error", () => {
-      cleanupSession();
+      leaveCurrentRoom();
     });
   });
 
   httpServer.listen(PORT, "0.0.0.0", () => {
-    console.log(`Cadence Voice Studio listening on http://localhost:${PORT}`);
+    console.log(`Cadence Chat Rooms listening on http://localhost:${PORT}`);
   });
 }
 

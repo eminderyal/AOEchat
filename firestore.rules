@@ -14,6 +14,13 @@ service cloud.firestore {
         && id.matches('^[a-zA-Z0-9_\\-]+$');
     }
 
+    function isValidRoomCode(code) {
+      return code is string
+        && code.size() >= 4
+        && code.size() <= 32
+        && code.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
     function incoming() {
       return request.resource.data;
     }
@@ -38,136 +45,158 @@ service cloud.firestore {
       return data.keys().hasAll([
           'uid',
           'displayName',
-          'preferredVoice',
-          'speakTextReplies',
           'createdAt',
           'updatedAt'
         ])
         && data.keys().hasOnly([
           'uid',
           'displayName',
-          'preferredVoice',
-          'speakTextReplies',
           'createdAt',
           'updatedAt'
         ])
-        && data.uid is string
-        && data.uid.size() >= 1
-        && data.uid.size() <= 128
-        && data.uid.matches('^[a-zA-Z0-9_\\-]+$')
+        && isValidId(data.uid)
         && data.uid == request.auth.uid
         && data.displayName is string
         && data.displayName.size() >= 1
         && data.displayName.size() <= 100
-        && data.preferredVoice in ['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']
-        && data.speakTextReplies is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidVoiceSession(data) {
+    function isValidJoinedRoomRef(data, roomId) {
+      return data.keys().hasAll(['userId', 'roomId', 'roomName', 'joinedAt'])
+        && data.keys().hasOnly(['userId', 'roomId', 'roomName', 'joinedAt'])
+        && isValidId(data.userId)
+        && data.userId == request.auth.uid
+        && isValidRoomCode(data.roomId)
+        && data.roomId == roomId
+        && data.roomName is string
+        && data.roomName.size() >= 1
+        && data.roomName.size() <= 80
+        && data.joinedAt is timestamp;
+    }
+
+    function isValidChatRoom(data, roomId) {
       return data.keys().hasAll([
-          'userId',
-          'title',
-          'personaId',
-          'personaName',
-          'voiceName',
-          'mode',
-          'targetLanguageCode',
-          'thinkingDepth',
-          'systemInstruction',
-          'durationSeconds',
-          'turnCount',
+          'roomCode',
+          'name',
+          'topic',
+          'hostId',
+          'hostName',
+          'maxGuests',
+          'guestCount',
+          'isOpen',
           'createdAt',
           'updatedAt'
         ])
         && data.keys().hasOnly([
-          'userId',
-          'title',
-          'personaId',
-          'personaName',
-          'voiceName',
-          'mode',
-          'targetLanguageCode',
-          'thinkingDepth',
-          'systemInstruction',
-          'durationSeconds',
-          'turnCount',
+          'roomCode',
+          'name',
+          'topic',
+          'hostId',
+          'hostName',
+          'maxGuests',
+          'guestCount',
+          'isOpen',
           'createdAt',
           'updatedAt'
         ])
-        && data.userId is string
-        && data.userId.size() >= 1
-        && data.userId.size() <= 128
-        && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.userId == request.auth.uid
-        && data.title is string
-        && data.title.size() >= 1
-        && data.title.size() <= 120
-        && data.personaId is string
-        && data.personaId.size() >= 1
-        && data.personaId.size() <= 64
-        && data.personaId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.personaName is string
-        && data.personaName.size() >= 1
-        && data.personaName.size() <= 80
-        && data.voiceName in ['Zephyr', 'Kore', 'Puck', 'Charon', 'Fenrir']
-        && data.mode in ['standard', 'thinking', 'translate']
-        && data.targetLanguageCode is string
-        && data.targetLanguageCode.size() >= 2
-        && data.targetLanguageCode.size() <= 16
-        && data.targetLanguageCode.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.thinkingDepth in ['LOW', 'MEDIUM', 'HIGH']
-        && data.systemInstruction is string
-        && data.systemInstruction.size() <= 4000
-        && data.durationSeconds is int
-        && data.durationSeconds >= 0
-        && data.durationSeconds <= 864000
-        && data.turnCount is int
-        && data.turnCount >= 0
-        && data.turnCount <= 10000
+        && isValidRoomCode(data.roomCode)
+        && data.roomCode == roomId
+        && data.name is string
+        && data.name.size() >= 1
+        && data.name.size() <= 80
+        && data.topic is string
+        && data.topic.size() <= 200
+        && isValidId(data.hostId)
+        && data.hostName is string
+        && data.hostName.size() >= 1
+        && data.hostName.size() <= 100
+        && data.maxGuests is int
+        && data.maxGuests == 10
+        && data.guestCount is int
+        && data.guestCount >= 0
+        && data.guestCount <= 10
+        && data.isOpen is bool
         && data.createdAt is timestamp
         && data.updatedAt is timestamp;
     }
 
-    function isValidTranscriptTurn(data, sessionId) {
+    function isValidRoomGuest(data, roomId, guestId) {
       return data.keys().hasAll([
-          'userId',
-          'sessionId',
-          'role',
+          'uid',
+          'roomId',
+          'displayName',
+          'isMuted',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && data.keys().hasOnly([
+          'uid',
+          'roomId',
+          'displayName',
+          'isMuted',
+          'joinedAt',
+          'updatedAt'
+        ])
+        && isValidId(data.uid)
+        && data.uid == guestId
+        && isValidRoomCode(data.roomId)
+        && data.roomId == roomId
+        && data.displayName is string
+        && data.displayName.size() >= 1
+        && data.displayName.size() <= 100
+        && data.isMuted is bool
+        && data.joinedAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidRoomMessage(data, roomId) {
+      return data.keys().hasAll([
+          'roomId',
+          'senderId',
+          'senderName',
+          'senderRole',
           'text',
-          'modeUsed',
           'createdAt'
         ])
         && data.keys().hasOnly([
-          'userId',
-          'sessionId',
-          'role',
+          'roomId',
+          'senderId',
+          'senderName',
+          'senderRole',
           'text',
-          'modeUsed',
           'createdAt'
         ])
-        && data.userId is string
-        && data.userId.size() >= 1
-        && data.userId.size() <= 128
-        && data.userId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.userId == request.auth.uid
-        && data.sessionId is string
-        && data.sessionId.size() >= 1
-        && data.sessionId.size() <= 128
-        && data.sessionId.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.sessionId == sessionId
-        && data.role in ['user', 'assistant']
+        && isValidRoomCode(data.roomId)
+        && data.roomId == roomId
+        && isValidId(data.senderId)
+        && data.senderId == request.auth.uid
+        && data.senderName is string
+        && data.senderName.size() >= 1
+        && data.senderName.size() <= 100
+        && data.senderRole in ['host', 'guest']
         && data.text is string
         && data.text.size() >= 1
-        && data.text.size() <= 16000
-        && data.modeUsed in ['standard', 'thinking', 'translate']
+        && data.text.size() <= 4000
         && data.createdAt is timestamp;
     }
 
-    function sessionBelongsToUser(userId, sessionId) {
-      return exists(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId))
-        && get(/databases/$(database)/documents/users/$(userId)/sessions/$(sessionId)).data.userId == request.auth.uid;
+    function roomExists(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId));
+    }
+
+    function roomHostId(roomId) {
+      return get(/databases/$(database)/documents/rooms/$(roomId)).data.hostId;
+    }
+
+    function isRoomGuest(roomId) {
+      return exists(/databases/$(database)/documents/rooms/$(roomId)/guests/$(request.auth.uid));
+    }
+
+    function isRoomMember(roomId) {
+      return roomExists(roomId)
+        && (roomHostId(roomId) == request.auth.uid || isRoomGuest(roomId));
     }
 
     match /users/{userId} {
@@ -186,80 +215,172 @@ service cloud.firestore {
         && incoming().updatedAt == request.time
         && incoming().diff(existing()).affectedKeys().hasOnly([
           'displayName',
-          'preferredVoice',
-          'speakTextReplies',
           'updatedAt'
         ]);
       allow delete: if false;
 
-      match /sessions/{sessionId} {
+      match /joinedRooms/{roomId} {
         allow get: if isOwner(userId)
           && isValidId(userId)
-          && isValidId(sessionId)
+          && isValidRoomCode(roomId)
           && existing().userId == request.auth.uid;
         allow list: if isOwner(userId)
           && existing().userId == request.auth.uid;
         allow create: if isOwner(userId)
           && isValidId(userId)
-          && isValidId(sessionId)
-          && isValidVoiceSession(incoming())
-          && incoming().createdAt == request.time
-          && incoming().updatedAt == request.time;
-        allow update: if isOwner(userId)
-          && isValidId(userId)
-          && isValidId(sessionId)
-          && isValidVoiceSession(incoming())
-          && incoming().userId == existing().userId
-          && incoming().createdAt == existing().createdAt
-          && incoming().updatedAt == request.time
-          && (
-            incoming().diff(existing()).affectedKeys().hasOnly([
-              'title',
-              'personaId',
-              'personaName',
-              'voiceName',
-              'mode',
-              'targetLanguageCode',
-              'thinkingDepth',
-              'systemInstruction',
-              'updatedAt'
-            ])
-            || incoming().diff(existing()).affectedKeys().hasOnly([
-              'title',
-              'durationSeconds',
-              'turnCount',
-              'updatedAt'
-            ])
-          );
+          && isValidRoomCode(roomId)
+          && isValidJoinedRoomRef(incoming(), roomId)
+          && incoming().joinedAt == request.time
+          && roomExists(roomId);
+        allow update: if false;
         allow delete: if isOwner(userId)
           && isValidId(userId)
-          && isValidId(sessionId)
+          && isValidRoomCode(roomId)
           && existing().userId == request.auth.uid;
+      }
+    }
 
-        match /turns/{turnId} {
-          allow get: if isOwner(userId)
-            && isValidId(userId)
-            && isValidId(sessionId)
-            && isValidId(turnId)
-            && existing().userId == request.auth.uid
-            && sessionBelongsToUser(userId, sessionId);
-          allow list: if isOwner(userId)
-            && existing().userId == request.auth.uid;
-          allow create: if isOwner(userId)
-            && isValidId(userId)
-            && isValidId(sessionId)
-            && isValidId(turnId)
-            && isValidTranscriptTurn(incoming(), sessionId)
-            && incoming().createdAt == request.time
-            && sessionBelongsToUser(userId, sessionId);
-          allow update: if false;
-          allow delete: if isOwner(userId)
-            && isValidId(userId)
-            && isValidId(sessionId)
-            && isValidId(turnId)
-            && existing().userId == request.auth.uid
-            && sessionBelongsToUser(userId, sessionId);
-        }
+    match /rooms/{roomId} {
+      allow get: if isSignedIn() && isVerified() && isValidRoomCode(roomId);
+      allow list: if isSignedIn() && isVerified() && existing().hostId == request.auth.uid;
+      allow create: if isSignedIn()
+        && isVerified()
+        && isValidRoomCode(roomId)
+        && isValidChatRoom(incoming(), roomId)
+        && incoming().hostId == request.auth.uid
+        && incoming().guestCount == 0
+        && incoming().maxGuests == 10
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isSignedIn()
+        && isVerified()
+        && isValidRoomCode(roomId)
+        && isValidChatRoom(incoming(), roomId)
+        && incoming().hostId == existing().hostId
+        && incoming().roomCode == existing().roomCode
+        && incoming().maxGuests == existing().maxGuests
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          // Action 1: Host updates room metadata or open/locked state
+          (
+            existing().hostId == request.auth.uid
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'name',
+              'topic',
+              'isOpen',
+              'updatedAt'
+            ])
+          )
+          ||
+          // Action 2: Guest joins room atomically (up to 10 guests)
+          (
+            existing().isOpen == true
+            && existing().hostId != request.auth.uid
+            && existing().guestCount < existing().maxGuests
+            && incoming().guestCount == existing().guestCount + 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestCount',
+              'updatedAt'
+            ])
+            && existsAfter(/databases/$(database)/documents/rooms/$(roomId)/guests/$(request.auth.uid))
+          )
+          ||
+          // Action 3: Guest leaves room or host removes a guest atomically
+          (
+            existing().guestCount > 0
+            && incoming().guestCount == existing().guestCount - 1
+            && incoming().diff(existing()).affectedKeys().hasOnly([
+              'guestCount',
+              'updatedAt'
+            ])
+            && (
+              existing().hostId == request.auth.uid
+              || !existsAfter(/databases/$(database)/documents/rooms/$(roomId)/guests/$(request.auth.uid))
+            )
+          )
+        );
+      allow delete: if isSignedIn()
+        && isVerified()
+        && isValidRoomCode(roomId)
+        && existing().hostId == request.auth.uid;
+
+      match /guests/{guestId} {
+        allow get: if isSignedIn()
+          && isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(guestId)
+          && isRoomMember(roomId);
+        allow list: if isSignedIn()
+          && isVerified()
+          && existing().roomId == roomId;
+        allow create: if isSignedIn()
+          && isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(guestId)
+          && guestId == request.auth.uid
+          && isValidRoomGuest(incoming(), roomId, guestId)
+          && incoming().joinedAt == request.time
+          && incoming().updatedAt == request.time
+          && roomExists(roomId)
+          && roomHostId(roomId) != request.auth.uid
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.isOpen == true
+          && get(/databases/$(database)/documents/rooms/$(roomId)).data.guestCount < get(/databases/$(database)/documents/rooms/$(roomId)).data.maxGuests
+          && getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.guestCount == get(/databases/$(database)/documents/rooms/$(roomId)).data.guestCount + 1;
+        allow update: if isSignedIn()
+          && isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(guestId)
+          && guestId == request.auth.uid
+          && isValidRoomGuest(incoming(), roomId, guestId)
+          && incoming().uid == existing().uid
+          && incoming().roomId == existing().roomId
+          && incoming().joinedAt == existing().joinedAt
+          && incoming().updatedAt == request.time
+          && incoming().diff(existing()).affectedKeys().hasOnly([
+            'displayName',
+            'isMuted',
+            'updatedAt'
+          ]);
+        allow delete: if isSignedIn()
+          && isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(guestId)
+          && roomExists(roomId)
+          && (request.auth.uid == guestId || roomHostId(roomId) == request.auth.uid)
+          && (
+            !existsAfter(/databases/$(database)/documents/rooms/$(roomId))
+            || getAfter(/databases/$(database)/documents/rooms/$(roomId)).data.guestCount == get(/databases/$(database)/documents/rooms/$(roomId)).data.guestCount - 1
+          );
+      }
+
+      match /messages/{messageId} {
+        allow get: if isSignedIn()
+          && isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(messageId)
+          && isRoomMember(roomId);
+        allow list: if isSignedIn()
+          && isVerified()
+          && existing().roomId == roomId;
+        allow create: if isSignedIn()
+          && isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(messageId)
+          && isValidRoomMessage(incoming(), roomId)
+          && incoming().createdAt == request.time
+          && roomExists(roomId)
+          && (
+            (roomHostId(roomId) == request.auth.uid && incoming().senderRole == 'host')
+            || (isRoomGuest(roomId) && incoming().senderRole == 'guest')
+          );
+        allow update: if false;
+        allow delete: if isSignedIn()
+          && isVerified()
+          && isValidRoomCode(roomId)
+          && isValidId(messageId)
+          && roomExists(roomId)
+          && (existing().senderId == request.auth.uid || roomHostId(roomId) == request.auth.uid);
       }
     }
   }

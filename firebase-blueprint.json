@@ -2,7 +2,7 @@
   "entities": {
     "UserProfile": {
       "title": "UserProfile",
-      "description": "Authenticated user preferences for Cadence Voice Studio.",
+      "description": "Authenticated user profile for Cadence Chat Rooms.",
       "type": "object",
       "properties": {
         "uid": {
@@ -16,17 +16,7 @@
           "type": "string",
           "minLength": 1,
           "maxLength": 100,
-          "description": "Display name shown in the workspace."
-        },
-        "preferredVoice": {
-          "type": "string",
-          "enum": ["Zephyr", "Kore", "Puck", "Charon", "Fenrir"],
-          "maxLength": 20,
-          "description": "Default studio voice selected by the user."
-        },
-        "speakTextReplies": {
-          "type": "boolean",
-          "description": "Whether offline text chat replies automatically synthesize spoken audio."
+          "description": "Display name shown in chat rooms."
         },
         "createdAt": {
           "type": "string",
@@ -39,11 +29,11 @@
           "description": "Server timestamp when profile was last updated."
         }
       },
-      "required": ["uid", "displayName", "preferredVoice", "speakTextReplies", "createdAt", "updatedAt"]
+      "required": ["uid", "displayName", "createdAt", "updatedAt"]
     },
-    "VoiceSession": {
-      "title": "VoiceSession",
-      "description": "A saved voice conversation session configuration and summary.",
+    "JoinedRoomRef": {
+      "title": "JoinedRoomRef",
+      "description": "Index reference to a multi-user chat room joined by a user.",
       "type": "object",
       "properties": {
         "userId": {
@@ -53,134 +43,185 @@
           "pattern": "^[a-zA-Z0-9_\\-]+$",
           "description": "Owner Firebase Auth UID."
         },
-        "title": {
+        "roomId": {
           "type": "string",
-          "minLength": 1,
-          "maxLength": 120,
-          "description": "Human-readable title for the voice session."
-        },
-        "personaId": {
-          "type": "string",
-          "minLength": 1,
-          "maxLength": 64,
+          "minLength": 4,
+          "maxLength": 32,
           "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Selected persona preset identifier or custom."
+          "description": "Room code / document ID."
         },
-        "personaName": {
+        "roomName": {
           "type": "string",
           "minLength": 1,
           "maxLength": 80,
-          "description": "Display name of the persona."
+          "description": "Name of the joined chat room."
         },
-        "voiceName": {
+        "joinedAt": {
           "type": "string",
-          "enum": ["Zephyr", "Kore", "Puck", "Charon", "Fenrir"],
-          "maxLength": 20,
-          "description": "Prebuilt studio voice name."
-        },
-        "mode": {
+          "format": "date-time",
+          "description": "Server timestamp when the user joined."
+        }
+      },
+      "required": ["userId", "roomId", "roomName", "joinedAt"]
+    },
+    "ChatRoom": {
+      "title": "ChatRoom",
+      "description": "Multi-user voice and text chat room supporting a host and up to 10 real guests.",
+      "type": "object",
+      "properties": {
+        "roomCode": {
           "type": "string",
-          "enum": ["standard", "thinking", "translate"],
-          "maxLength": 20,
-          "description": "Gemini Live API conversation mode."
-        },
-        "targetLanguageCode": {
-          "type": "string",
-          "minLength": 2,
-          "maxLength": 16,
+          "minLength": 4,
+          "maxLength": 32,
           "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "ISO language code for Live Interpreter mode."
+          "description": "Shareable room identifier matching the document ID."
         },
-        "thinkingDepth": {
+        "name": {
           "type": "string",
-          "enum": ["LOW", "MEDIUM", "HIGH"],
-          "maxLength": 10,
-          "description": "Extended Thinking depth setting."
+          "minLength": 1,
+          "maxLength": 80,
+          "description": "Display title of the chat room."
         },
-        "systemInstruction": {
+        "topic": {
           "type": "string",
-          "maxLength": 4000,
-          "description": "System instruction prompt guiding the voice assistant."
+          "maxLength": 200,
+          "description": "Optional room description or discussion topic."
         },
-        "durationSeconds": {
-          "type": "integer",
-          "description": "Cumulative live voice duration in seconds."
+        "hostId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Firebase Auth UID of the room creator."
         },
-        "turnCount": {
+        "hostName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of the room host."
+        },
+        "maxGuests": {
           "type": "integer",
-          "description": "Count of finalized turns in the session."
+          "description": "Maximum allowed guests in the room (10)."
+        },
+        "guestCount": {
+          "type": "integer",
+          "description": "Current number of joined guests (0 to 10)."
+        },
+        "isOpen": {
+          "type": "boolean",
+          "description": "Whether new guests are currently permitted to join."
         },
         "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp when session was created."
+          "description": "Server timestamp when room was created."
         },
         "updatedAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp when session was last updated."
+          "description": "Server timestamp when room was last updated."
         }
       },
       "required": [
-        "userId",
-        "title",
-        "personaId",
-        "personaName",
-        "voiceName",
-        "mode",
-        "targetLanguageCode",
-        "thinkingDepth",
-        "systemInstruction",
-        "durationSeconds",
-        "turnCount",
+        "roomCode",
+        "name",
+        "topic",
+        "hostId",
+        "hostName",
+        "maxGuests",
+        "guestCount",
+        "isOpen",
         "createdAt",
         "updatedAt"
       ]
     },
-    "TranscriptTurn": {
-      "title": "TranscriptTurn",
-      "description": "A single spoken or typed turn in a voice conversation session.",
+    "RoomGuest": {
+      "title": "RoomGuest",
+      "description": "A real authenticated guest currently joined to a chat room.",
       "type": "object",
       "properties": {
-        "userId": {
+        "uid": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Owner Firebase Auth UID."
+          "description": "Firebase Auth UID of the guest."
         },
-        "sessionId": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent chat room ID."
+        },
+        "displayName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of the guest."
+        },
+        "isMuted": {
+          "type": "boolean",
+          "description": "Whether the guest microphone is currently muted."
+        },
+        "joinedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when guest joined."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of last guest state update."
+        }
+      },
+      "required": ["uid", "roomId", "displayName", "isMuted", "joinedAt", "updatedAt"]
+    },
+    "RoomMessage": {
+      "title": "RoomMessage",
+      "description": "A message posted by the room host or a joined guest.",
+      "type": "object",
+      "properties": {
+        "roomId": {
+          "type": "string",
+          "minLength": 4,
+          "maxLength": 32,
+          "pattern": "^[a-zA-Z0-9_\\-]+$",
+          "description": "Parent chat room ID."
+        },
+        "senderId": {
           "type": "string",
           "minLength": 1,
           "maxLength": 128,
           "pattern": "^[a-zA-Z0-9_\\-]+$",
-          "description": "Parent voice session document ID."
+          "description": "Firebase Auth UID of the sender."
         },
-        "role": {
+        "senderName": {
           "type": "string",
-          "enum": ["user", "assistant"],
-          "maxLength": 16,
-          "description": "Speaker role for the turn."
+          "minLength": 1,
+          "maxLength": 100,
+          "description": "Display name of the sender."
+        },
+        "senderRole": {
+          "type": "string",
+          "enum": ["host", "guest"],
+          "maxLength": 10,
+          "description": "Role of the sender inside the room."
         },
         "text": {
           "type": "string",
           "minLength": 1,
-          "maxLength": 16000,
-          "description": "Transcribed or typed message content."
-        },
-        "modeUsed": {
-          "type": "string",
-          "enum": ["standard", "thinking", "translate"],
-          "maxLength": 20,
-          "description": "Live conversation mode active during this turn."
+          "maxLength": 4000,
+          "description": "Message text content."
         },
         "createdAt": {
           "type": "string",
           "format": "date-time",
-          "description": "Server timestamp when turn was recorded."
+          "description": "Server timestamp when message was sent."
         }
       },
-      "required": ["userId", "sessionId", "role", "text", "modeUsed", "createdAt"]
+      "required": ["roomId", "senderId", "senderName", "senderRole", "text", "createdAt"]
     }
   },
   "firestore": {
@@ -188,19 +229,31 @@
       "schema": {
         "$ref": "#/entities/UserProfile"
       },
-      "description": "Private user studio preferences keyed by Firebase Auth UID."
+      "description": "Private user profile keyed by Firebase Auth UID."
     },
-    "/users/{userId}/sessions/{sessionId}": {
+    "/users/{userId}/joinedRooms/{roomId}": {
       "schema": {
-        "$ref": "#/entities/VoiceSession"
+        "$ref": "#/entities/JoinedRoomRef"
       },
-      "description": "Voice conversation sessions owned by a user."
+      "description": "References to multi-user chat rooms joined by the user."
     },
-    "/users/{userId}/sessions/{sessionId}/turns/{turnId}": {
+    "/rooms/{roomId}": {
       "schema": {
-        "$ref": "#/entities/TranscriptTurn"
+        "$ref": "#/entities/ChatRoom"
       },
-      "description": "Individual transcript turns belonging to a parent voice session."
+      "description": "Multi-user chat rooms supporting a host and up to 10 guests."
+    },
+    "/rooms/{roomId}/guests/{guestId}": {
+      "schema": {
+        "$ref": "#/entities/RoomGuest"
+      },
+      "description": "Joined guests in a chat room (maximum 10)."
+    },
+    "/rooms/{roomId}/messages/{messageId}": {
+      "schema": {
+        "$ref": "#/entities/RoomMessage"
+      },
+      "description": "Chat messages sent by the host or joined guests in a room."
     }
   }
 }
